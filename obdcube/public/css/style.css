@@ -639,3 +639,14 @@ label { font-size: 13px; color: var(--text-dim); margin-top: 10px; display: bloc
   cursor: pointer;
 }
 .day-end-event-row input[type="checkbox"] { flex: 0 0 auto; }
+
+.credit-badge {
+  position: fixed;
+  left: 14px;
+  bottom: 14px;
+  height: 20px;
+  width: auto;
+  opacity: .55;
+  pointer-events: none;
+  z-index: 10;
+}

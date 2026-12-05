@@ -16,6 +16,18 @@
     />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@500;600;700&display=swap" />
     <title>큐브 연습</title>
+    <style>
+      .credit-badge {
+        position: fixed;
+        left: 10px;
+        bottom: calc(96px + var(--safe-bottom, 0px));
+        height: 18px;
+        width: auto;
+        opacity: .5;
+        pointer-events: none;
+        z-index: 5;
+      }
+    </style>
     <script type="importmap">
       {
         "imports": {
@@ -39,6 +51,7 @@
   </head>
   <body>
     <div id="root"></div>
+    <img src="/made-by-cupompu.png" alt="made by cupompu" class="credit-badge" />
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

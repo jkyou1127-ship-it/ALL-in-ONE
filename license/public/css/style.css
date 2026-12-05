@@ -702,3 +702,14 @@ label { font-size: 13px; color: var(--text-dim); margin-top: 10px; display: bloc
 .requirement-row input.requirement-grade { flex: 0 0 90px; }
 .requirement-row-remove { flex: 0 0 auto; padding: 6px 10px; }
 .requirement-form-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+.credit-badge {
+  position: fixed;
+  left: 14px;
+  bottom: 14px;
+  height: 20px;
+  width: auto;
+  opacity: .55;
+  pointer-events: none;
+  z-index: 10;
+}
