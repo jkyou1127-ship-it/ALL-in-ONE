@@ -7,6 +7,7 @@ on:
       - 'claude/**'
     paths:
       - 'index.html'
+      - 'images/**'
       - 'timer/**'
       - 'obdcube/public/**'
       - 'license/public/**'
@@ -44,6 +45,7 @@ jobs:
         run: |
           mkdir -p site
           cp index.html site/index.html
+          cp -r images site/images
           cp -r timer/dist site/timer
           cp -r obdcube/public site/obdcube
           cp -r license/public site/license
