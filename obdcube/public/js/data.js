@@ -421,11 +421,34 @@ async function reopenEventAdditions(compId) {
   });
 }
 
+// Firestore는 문서를 지워도 하위 컬렉션을 자동으로 지우지 않으므로, 종목(및 그 안의
+// 스크램블/참가자/명단)과 대회 직속 하위 컬렉션들을 먼저 전부 지운 뒤 대회 문서
+// 자체와 연결된 주최 신청 기록(같은 id)을 지운다.
 async function deleteCompetition(compId) {
-  // 대회와 연결된 주최 신청 기록(같은 id)도 함께 삭제해
-  // 마이페이지/관리자 패널에 남아있지 않도록 한다.
+  const compRef = db.collection("competitions").doc(compId);
+
+  const eventsSnap = await compRef.collection("events").get();
+  await Promise.all(eventsSnap.docs.map(async eventDoc => {
+    const [scramblesSnap, participantsSnap, rosterSnap] = await Promise.all([
+      eventDoc.ref.collection("scrambles").get(),
+      eventDoc.ref.collection("participants").get(),
+      eventDoc.ref.collection("roster").get()
+    ]);
+    await Promise.all([
+      ...scramblesSnap.docs.map(d => d.ref.delete()),
+      ...participantsSnap.docs.map(d => d.ref.delete()),
+      ...rosterSnap.docs.map(d => d.ref.delete())
+    ]);
+    await eventDoc.ref.delete();
+  }));
+
+  await Promise.all(["eventRequests", "teamChat", "announcement", "schedule", "feedback"].map(async name => {
+    const snap = await compRef.collection(name).get();
+    await Promise.all(snap.docs.map(d => d.ref.delete()));
+  }));
+
   const batch = db.batch();
-  batch.delete(db.collection("competitions").doc(compId));
+  batch.delete(compRef);
   batch.delete(db.collection("applications").doc(compId));
   await batch.commit();
 }

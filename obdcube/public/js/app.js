@@ -128,9 +128,28 @@ function buildCompetitionCardHtml(c, statusInfo, organizerText, eventNames, type
       <div class="actions">
         <span class="badge ${statusInfo.cls}">${statusInfo.label}</span>
         <button class="btn small btn-open-comp" data-id="${c.id}">보기</button>
+        ${AppState.isAdmin ? `<button class="btn small danger btn-admin-delete-comp" data-id="${c.id}">삭제</button>` : ""}
       </div>
     </div>
   `;
+}
+
+// 관리자 전용: 대회 목록 카드에서 바로 삭제. 주최자 여부와 무관하게 관리자는
+// 어떤 대회든 지울 수 있어야 하므로("관리자는 대회 지우기 가능"), 주최자 패널과
+// 별개로 이 목록 카드에만 버튼을 노출한다(주최자 전용 관리 패널 자체는 그대로 숨겨둠).
+function wireAdminDeleteCompButtons(container, onDeleted) {
+  container.querySelectorAll(".btn-admin-delete-comp").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      if (!confirm("이 대회를 완전히 삭제할까요? 되돌릴 수 없습니다.")) return;
+      try {
+        await deleteCompetition(btn.dataset.id);
+        showToast("대회를 삭제했습니다.", "success");
+        await onDeleted();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+  });
 }
 
 async function renderCompetitionsListFiltered() {
@@ -161,6 +180,7 @@ async function renderCompetitionsListFiltered() {
   container.querySelectorAll(".btn-open-comp").forEach(btn => {
     btn.addEventListener("click", () => openCompetitionDetail(btn.dataset.id));
   });
+  wireAdminDeleteCompButtons(container, renderCompetitionsList);
 }
 
 Object.keys(COMPETITIONS_FILTER_LABELS).forEach(key => {
@@ -225,6 +245,7 @@ async function renderMinifastCompList() {
   container.querySelectorAll(".btn-open-comp").forEach(btn => {
     btn.addEventListener("click", () => openCompetitionDetail(btn.dataset.id));
   });
+  wireAdminDeleteCompButtons(container, renderMinifastCompList);
 }
 
 Object.keys(COMPETITIONS_FILTER_LABELS).forEach(key => {
