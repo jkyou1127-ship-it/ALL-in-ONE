@@ -59,7 +59,12 @@ async function createAutoProfile(user, { prefix, isGuest }) {
   }
   if (!nickname) nickname = `${prefix}${Date.now().toString().slice(-6)}`;
 
-  const obdId = await generateObdId(nickname);
+  // OBD ID 카운터는 "연도 + 닉네임 앞 4글자"를 문서 id로 쓰는데, 게스트/이메일 링크
+  // 닉네임은 전부 같은 접두사("게스트"/"큐버")로 시작해 그 앞 4글자가 겹치기 쉽다.
+  // 동시에 여러 명이 들어오면 전부 같은 카운터 문서를 두고 트랜잭션이 충돌 ->
+  // 재시도가 쌓여서 로그인 자체가 느려지는 문제가 생긴다(실제로 재현 확인함).
+  // 표시 닉네임과 별개로, 카운터 분산용으로만 쓰는 충분히 무작위한 문자열을 넘긴다.
+  const obdId = await generateObdId(Math.random().toString(36).slice(2, 6));
   await db.collection("nicknames").doc(nickname).set({ uid: user.uid });
   const profile = {
     nickname,
