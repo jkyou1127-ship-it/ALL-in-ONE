@@ -23,7 +23,8 @@
     "cubing": "^0.63.3",
     "firebase": "^12.17.1",
     "react": "^19.2.8",
-    "react-dom": "^19.2.8"
+    "react-dom": "^19.2.8",
+    "three": "^0.160.1"
   },
   "devDependencies": {
     "@types/node": "^24.13.3",

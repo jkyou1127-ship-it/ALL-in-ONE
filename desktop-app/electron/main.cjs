@@ -89,6 +89,27 @@ app.on("select-bluetooth-device", (event, deviceList, callback) => {
 });
 
 let mainWindow = null;
+let splashWindow = null;
+
+// 메인 창은 실제 사이트(네트워크 리소스 - 폰트/Firebase SDK 등 포함)를 불러오는 동안
+// 잠깐 흰 화면으로 멈춰 보일 수 있다. 그 사이 로컬 파일만으로 된 작은 스플래시 창을
+// 바로 띄워서 "먹통인가?" 하는 공백을 없앤다. 메인 창 로드가 끝나면 스플래시를 닫는다.
+function createSplashWindow() {
+  splashWindow = new BrowserWindow({
+    width: 280,
+    height: 280,
+    frame: false,
+    resizable: false,
+    movable: false,
+    show: false,
+    backgroundColor: "#0f1220",
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    webPreferences: { sandbox: true },
+  });
+  splashWindow.loadFile(path.join(__dirname, "splash.html"));
+  splashWindow.once("ready-to-show", () => splashWindow.show());
+}
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -98,6 +119,7 @@ function createWindow() {
     minHeight: 700,
     backgroundColor: "#0f1220",
     autoHideMenuBar: true,
+    show: false,
     icon: path.join(__dirname, "..", "build", "icon.png"),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -109,6 +131,19 @@ function createWindow() {
 
   Menu.setApplicationMenu(null);
   mainWindow.loadFile(path.join(__dirname, "..", "site", "index.html"));
+
+  const revealMainWindow = () => {
+    if (!mainWindow) return;
+    mainWindow.show();
+    if (splashWindow) {
+      splashWindow.close();
+      splashWindow = null;
+    }
+  };
+  mainWindow.webContents.once("did-finish-load", revealMainWindow);
+  // 네트워크가 느리거나 리소스 하나가 끝까지 안 끝나는 경우를 대비한 안전장치 -
+  // 8초 지나도 로드가 안 끝났으면 그냥 메인 창을 보여준다(스플래시에 영원히 갇히지 않도록).
+  setTimeout(revealMainWindow, 8000);
 
   // 외부 링크는 앱 창이 아니라 OS 기본 브라우저로 연다
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -139,6 +174,7 @@ app.whenReady().then(() => {
       callback({ confirmed: false });
     }
   });
+  createSplashWindow();
   createWindow();
   checkForUpdate();
 });
