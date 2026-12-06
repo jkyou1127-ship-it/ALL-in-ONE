@@ -96,6 +96,7 @@ auth.onAuthStateChanged(async (user) => {
   el("user-nickname").textContent = AppState.profile.nickname;
   el("view-license-admin").classList.toggle("hidden", !AppState.isAdmin);
   showAppScreen();
+  registerPushToken().catch(() => {});
   await Promise.all([
     renderMyLicenseView(),
     renderLicenseRequirements(),

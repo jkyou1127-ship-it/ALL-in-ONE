@@ -841,6 +841,7 @@ auth.onAuthStateChanged(async (user) => {
   el("user-nickname").textContent = AppState.profile.nickname;
   el("nav-admin").classList.toggle("hidden", !AppState.isAdmin);
   showAppScreen();
+  registerPushToken().catch(() => {});
   applyGlobalAnnouncementBanner().catch(() => {});
   applyOpenCompetitionsBanner().catch(() => {});
   if (AppState.isAdmin) {

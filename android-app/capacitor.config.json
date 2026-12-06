@@ -1,0 +1,16 @@
+{
+  "appId": "com.cupompu.allinone",
+  "appName": "ALL-in-ONE",
+  "webDir": "www",
+  "server": {
+    "url": "https://jkyou1127-ship-it.github.io/ALL-in-ONE/",
+    "androidScheme": "https",
+    "allowNavigation": [
+      "jkyou1127-ship-it.github.io",
+      "*.googleapis.com",
+      "*.firebaseapp.com",
+      "*.firebaseio.com",
+      "*.google.com"
+    ]
+  }
+}
