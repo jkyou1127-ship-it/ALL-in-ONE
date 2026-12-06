@@ -59,14 +59,11 @@ async function createAutoProfile(user, { prefix, isGuest }) {
   }
 
   const nickname = `${prefix}${Math.floor(1000 + Math.random() * 9000)}`;
-  // OBD ID 카운터는 "연도 + 이 문자열 앞 4글자"를 문서 id로 쓴다. 닉네임을 그대로
-  // 넘기면 게스트/이메일 링크 계정이 전부 같은 접두사("게스트"/"큐버")로 시작해
-  // 카운터 문서가 겹쳐 동시 로그인 시 트랜잭션 충돌이 쌓인다(실제로 재현 확인함) -
-  // 표시 닉네임과 별개로 카운터 분산 전용 무작위 문자열을 따로 넘긴다.
-  const idSeed = Math.random().toString(36).slice(2, 6);
 
+  // 게스트(익명)는 실제 OBD ID 발급 대상이 아니므로 카운터를 쓰지 않고 고정값으로 둔다.
+  // 이메일 링크 로그인은 정식 계정이므로 그대로 실제 OBD ID를 발급한다.
   const [obdId] = await Promise.all([
-    generateObdId(idSeed),
+    isGuest ? Promise.resolve("notuser") : generateObdId(Math.random().toString(36).slice(2, 6)),
     user.updateProfile({ displayName: nickname }).catch(() => {})
   ]);
 
@@ -90,7 +87,7 @@ async function createAutoProfile(user, { prefix, isGuest }) {
 // 같은 기기/브라우저에서 다시 들어오면 Firebase가 같은 익명 계정으로 복원해준다.
 async function signInAsGuest() {
   const cred = await auth.signInAnonymously();
-  await createAutoProfile(cred.user, { prefix: "게스트", isGuest: false });
+  await createAutoProfile(cred.user, { prefix: "게스트", isGuest: true });
   return cred.user;
 }
 
