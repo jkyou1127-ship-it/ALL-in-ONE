@@ -12,6 +12,9 @@ on:
       - '.github/workflows/build-obdcube-windows.yml'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 defaults:
   run:
     working-directory: obdcube

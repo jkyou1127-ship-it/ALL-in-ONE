@@ -19,6 +19,9 @@ on:
       - '.github/workflows/build-desktop-windows.yml'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-windows:
     runs-on: windows-latest
