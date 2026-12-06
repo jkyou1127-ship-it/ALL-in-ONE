@@ -43,6 +43,81 @@ async function isNicknameTaken(nickname) {
   return snap.exists;
 }
 
+// 닉네임이 필요한 신규 계정(게스트/이메일 링크 최초 로그인)에 쓰는 공용 로직.
+// 닉네임을 직접 못 받는 흐름이라 자동으로 안 겹치는 닉네임을 만들어 붙여준다.
+async function createAutoProfile(user, { prefix, isGuest }) {
+  const existing = await db.collection("users").doc(user.uid).get();
+  if (existing.exists) {
+    AppState.profile = existing.data();
+    return;
+  }
+
+  let nickname = null;
+  for (let attempt = 0; attempt < 5 && !nickname; attempt++) {
+    const candidate = `${prefix}${Math.floor(1000 + Math.random() * 9000)}`;
+    if (!(await isNicknameTaken(candidate))) nickname = candidate;
+  }
+  if (!nickname) nickname = `${prefix}${Date.now().toString().slice(-6)}`;
+
+  const obdId = await generateObdId(nickname);
+  await db.collection("nicknames").doc(nickname).set({ uid: user.uid });
+  const profile = {
+    nickname,
+    obdId,
+    createdAt: firebase.firestore.FieldValue.serverTimestamp()
+  };
+  if (isGuest) profile.isGuest = true;
+  if (user.email) profile.email = user.email;
+  await db.collection("users").doc(user.uid).set(profile);
+  await user.updateProfile({ displayName: nickname }).catch(() => {});
+  AppState.profile = profile;
+}
+
+// 익명 로그인("게스트로 둘러보기") - 가입 없이 바로 대회 목록 등을 둘러볼 수 있다.
+// 같은 기기/브라우저에서 다시 들어오면 Firebase가 같은 익명 계정으로 복원해준다.
+async function signInAsGuest() {
+  const cred = await auth.signInAnonymously();
+  await createAutoProfile(cred.user, { prefix: "게스트", isGuest: false });
+  return cred.user;
+}
+
+// 이메일 링크(비밀번호 없는) 로그인. 1) 이메일만 입력받아 로그인 링크를 보내고,
+// 2) 그 링크를 눌러 돌아오면 완료한다 - 같은 기기가 아니면 이메일을 한 번 더 물어본다.
+const EMAIL_LINK_STORAGE_KEY = "obdcube-email-for-signin";
+
+async function sendLoginLink(email) {
+  email = email.trim();
+  if (!email) throw new Error("이메일을 입력해주세요.");
+  await auth.sendSignInLinkToEmail(email, {
+    url: window.location.href,
+    handleCodeInApp: true
+  });
+  try { localStorage.setItem(EMAIL_LINK_STORAGE_KEY, email); } catch (e) {}
+}
+
+async function completeEmailLinkSignInIfPresent() {
+  if (!auth.isSignInWithEmailLink(window.location.href)) return;
+
+  let email = null;
+  try { email = localStorage.getItem(EMAIL_LINK_STORAGE_KEY); } catch (e) {}
+  if (!email) {
+    email = (prompt("로그인에 사용하신 이메일 주소를 입력해주세요.") || "").trim();
+  }
+  if (!email) return;
+
+  try {
+    const cred = await auth.signInWithEmailLink(email, window.location.href);
+    try { localStorage.removeItem(EMAIL_LINK_STORAGE_KEY); } catch (e) {}
+    await createAutoProfile(cred.user, { prefix: "큐버", isGuest: false });
+    await ensureAdminBootstrap(cred.user);
+  } catch (err) {
+    showToast("이메일 링크 로그인에 실패했습니다: " + (err.message || ""), "error");
+  } finally {
+    // 주소창에 로그인 토큰이 남아있지 않도록 정리
+    window.history.replaceState({}, document.title, window.location.pathname);
+  }
+}
+
 async function signUp(nickname, email, password) {
   nickname = nickname.trim();
   if (nickname.length < 2 || nickname.length > 16) {
@@ -62,6 +137,7 @@ async function signUp(nickname, email, password) {
       nickname,
       email,
       obdId,
+      hasPassword: true,
       createdAt: firebase.firestore.FieldValue.serverTimestamp()
     });
     await cred.user.updateProfile({ displayName: nickname });
@@ -109,13 +185,17 @@ async function updateNickname(newNickname) {
 
 // 회원 탈퇴: 주최 중인 대회·참가 기록 등은 자동으로 정리하지 않고
 // 계정 자체(로그인 정보·프로필·닉네임 예약)만 삭제한다.
-// Firebase는 오래 전에 로그인한 계정의 삭제를 거부하므로 재인증을 먼저 진행한다.
+// Firebase는 오래 전에 로그인한 계정의 삭제를 거부하므로 재인증을 먼저 진행한다
+// (비밀번호가 없는 게스트/이메일 링크 계정은 재인증할 수단이 없으니 건너뛴다 -
+// 세션이 오래돼 삭제가 거부되면 다시 로그인한 뒤 재시도하라고 안내한다).
 async function deleteMyAccount(password) {
   const user = auth.currentUser;
   const nickname = AppState.profile ? AppState.profile.nickname : null;
 
-  const credential = firebase.auth.EmailAuthProvider.credential(user.email, password);
-  await user.reauthenticateWithCredential(credential);
+  if (password) {
+    const credential = firebase.auth.EmailAuthProvider.credential(user.email, password);
+    await user.reauthenticateWithCredential(credential);
+  }
 
   const batch = db.batch();
   batch.delete(db.collection("users").doc(user.uid));

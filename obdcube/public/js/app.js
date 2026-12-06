@@ -51,6 +51,29 @@ el("form-signup").addEventListener("submit", async (e) => {
   }
 });
 
+el("btn-guest-login").addEventListener("click", async () => {
+  try {
+    await signInAsGuest();
+  } catch (err) {
+    showToast(translateAuthError(err), "error");
+  }
+});
+
+el("btn-email-link-toggle").addEventListener("click", () => {
+  el("form-email-link").classList.toggle("hidden");
+});
+
+el("form-email-link").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    await sendLoginLink(el("email-link-address").value);
+    showToast("입력하신 이메일로 로그인 링크를 보냈습니다. 메일함을 확인해주세요.", "success");
+    el("form-email-link").classList.add("hidden");
+  } catch (err) {
+    showToast(translateAuthError(err), "error");
+  }
+});
+
 function translateAuthError(err) {
   const code = err.code || "";
   const map = {
@@ -59,7 +82,9 @@ function translateAuthError(err) {
     "auth/weak-password": "비밀번호는 6자 이상이어야 합니다.",
     "auth/user-not-found": "가입되지 않은 이메일입니다.",
     "auth/wrong-password": "비밀번호가 일치하지 않습니다.",
-    "auth/invalid-credential": "이메일 또는 비밀번호가 올바르지 않습니다."
+    "auth/invalid-credential": "이메일 또는 비밀번호가 올바르지 않습니다.",
+    "auth/admin-restricted-operation": "관리자가 이 로그인 방식을 아직 켜두지 않았습니다.",
+    "auth/operation-not-allowed": "관리자가 이 로그인 방식을 아직 켜두지 않았습니다."
   };
   return map[code] || err.message || "오류가 발생했습니다.";
 }
@@ -669,10 +694,17 @@ el("form-nickname").addEventListener("submit", async (e) => {
 let pendingDeleteAccountPassword = null;
 
 el("btn-delete-account-start").addEventListener("click", () => {
+  const hasPassword = !!(AppState.profile && AppState.profile.hasPassword);
   el("delete-account-password").value = "";
+  el("delete-account-password").required = hasPassword;
   el("delete-account-flow").classList.remove("hidden");
-  el("delete-account-final").classList.add("hidden");
-  el("delete-account-password").focus();
+  el("form-delete-account").classList.toggle("hidden", !hasPassword);
+  el("delete-account-final").classList.toggle("hidden", hasPassword);
+  if (hasPassword) {
+    el("delete-account-password").focus();
+  } else {
+    pendingDeleteAccountPassword = null;
+  }
 });
 
 el("form-delete-account").addEventListener("submit", (e) => {
@@ -804,6 +836,7 @@ initAnnouncementToggle("btn-messenger-announcement-toggle", "messenger-announcem
 initAnnouncementToggle("btn-global-announcement-toggle", "global-announcement-detail");
 initAnnouncementToggle("btn-global-announcement-toggle-2", "global-announcement-detail-2");
 initAnnouncementToggle("btn-open-competitions-toggle", "open-competitions-detail");
+completeEmailLinkSignInIfPresent();
 
 auth.onAuthStateChanged(async (user) => {
   AppState.user = user;

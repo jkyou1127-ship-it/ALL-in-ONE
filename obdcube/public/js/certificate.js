@@ -229,10 +229,7 @@ el("cert-name-input").addEventListener("input", async () => {
 
 el("btn-download-cert").addEventListener("click", () => {
   const canvas = el("certificate-canvas");
-  const link = document.createElement("a");
-  link.download = "OBD_Cube_상장.png";
-  link.href = canvas.toDataURL("image/png");
-  link.click();
+  saveGeneratedFile("OBD_Cube_상장.png", { dataUrl: canvas.toDataURL("image/png") });
 });
 
 // ---- 일괄 발급 공용 (상장/명찰 여러 장을 zip 하나로 묶어 다운로드) ----
@@ -253,11 +250,7 @@ async function downloadFilesAsZip(files, zipFilename) {
   const zip = new JSZip();
   files.forEach(f => zip.file(f.name, f.blob));
   const zipBlob = await zip.generateAsync({ type: "blob" });
-  const link = document.createElement("a");
-  link.download = zipFilename;
-  link.href = URL.createObjectURL(zipBlob);
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  await saveGeneratedFile(zipFilename, { blob: zipBlob });
 }
 
 // 일괄 발급 전에 사람마다 이름(닉네임)을 실명 등으로 확인·수정할 수 있는 모달.
@@ -633,8 +626,5 @@ el("badge-name-input").addEventListener("input", async () => {
 
 el("btn-download-badge").addEventListener("click", () => {
   const canvas = el("badge-canvas");
-  const link = document.createElement("a");
-  link.download = "OBD_Cube_명찰.png";
-  link.href = canvas.toDataURL("image/png");
-  link.click();
+  saveGeneratedFile("OBD_Cube_명찰.png", { dataUrl: canvas.toDataURL("image/png") });
 });

@@ -9,7 +9,9 @@
     "@capacitor/browser": "^9.0.2",
     "@capacitor/cli": "^8.6.3",
     "@capacitor/core": "^9.1.0",
-    "@capacitor/push-notifications": "^9.0.2"
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/push-notifications": "^9.0.2",
+    "@capacitor/share": "^9.0.2"
   },
   "devDependencies": {
     "@capacitor/assets": "^4.0.0"
