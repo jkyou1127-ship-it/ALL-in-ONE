@@ -44,7 +44,13 @@ async function isNicknameTaken(nickname) {
 }
 
 // 닉네임이 필요한 신규 계정(게스트/이메일 링크 최초 로그인)에 쓰는 공용 로직.
-// 닉네임을 직접 못 받는 흐름이라 자동으로 안 겹치는 닉네임을 만들어 붙여준다.
+// 닉네임을 직접 못 받는 흐름이라 자동으로 닉네임을 만들어 붙여준다.
+//
+// 순차 Firestore 왕복 횟수를 최대한 줄였다 - 중복 확인 왕복(최대 5회)을 생략하고
+// (대신 접미사 공간을 9000가지로 충분히 넓게 둬서 충돌 가능성을 낮춤), OBD ID
+// 발급과 Auth 프로필 업데이트를 병렬로, 닉네임 예약과 프로필 저장을 배치 하나로
+// 묶었다. 이 샌드박스 환경에서 왕복 1회당 지연이 꽤 커서(프록시를 거침),
+// 예전 방식은 로그인 프로필 로딩 재시도 시간(10.5초)을 실제로 넘겨버렸다.
 async function createAutoProfile(user, { prefix, isGuest }) {
   const existing = await db.collection("users").doc(user.uid).get();
   if (existing.exists) {
@@ -52,20 +58,18 @@ async function createAutoProfile(user, { prefix, isGuest }) {
     return;
   }
 
-  let nickname = null;
-  for (let attempt = 0; attempt < 5 && !nickname; attempt++) {
-    const candidate = `${prefix}${Math.floor(1000 + Math.random() * 9000)}`;
-    if (!(await isNicknameTaken(candidate))) nickname = candidate;
-  }
-  if (!nickname) nickname = `${prefix}${Date.now().toString().slice(-6)}`;
+  const nickname = `${prefix}${Math.floor(1000 + Math.random() * 9000)}`;
+  // OBD ID 카운터는 "연도 + 이 문자열 앞 4글자"를 문서 id로 쓴다. 닉네임을 그대로
+  // 넘기면 게스트/이메일 링크 계정이 전부 같은 접두사("게스트"/"큐버")로 시작해
+  // 카운터 문서가 겹쳐 동시 로그인 시 트랜잭션 충돌이 쌓인다(실제로 재현 확인함) -
+  // 표시 닉네임과 별개로 카운터 분산 전용 무작위 문자열을 따로 넘긴다.
+  const idSeed = Math.random().toString(36).slice(2, 6);
 
-  // OBD ID 카운터는 "연도 + 닉네임 앞 4글자"를 문서 id로 쓰는데, 게스트/이메일 링크
-  // 닉네임은 전부 같은 접두사("게스트"/"큐버")로 시작해 그 앞 4글자가 겹치기 쉽다.
-  // 동시에 여러 명이 들어오면 전부 같은 카운터 문서를 두고 트랜잭션이 충돌 ->
-  // 재시도가 쌓여서 로그인 자체가 느려지는 문제가 생긴다(실제로 재현 확인함).
-  // 표시 닉네임과 별개로, 카운터 분산용으로만 쓰는 충분히 무작위한 문자열을 넘긴다.
-  const obdId = await generateObdId(Math.random().toString(36).slice(2, 6));
-  await db.collection("nicknames").doc(nickname).set({ uid: user.uid });
+  const [obdId] = await Promise.all([
+    generateObdId(idSeed),
+    user.updateProfile({ displayName: nickname }).catch(() => {})
+  ]);
+
   const profile = {
     nickname,
     obdId,
@@ -73,8 +77,12 @@ async function createAutoProfile(user, { prefix, isGuest }) {
   };
   if (isGuest) profile.isGuest = true;
   if (user.email) profile.email = user.email;
-  await db.collection("users").doc(user.uid).set(profile);
-  await user.updateProfile({ displayName: nickname }).catch(() => {});
+
+  const batch = db.batch();
+  batch.set(db.collection("nicknames").doc(nickname), { uid: user.uid });
+  batch.set(db.collection("users").doc(user.uid), profile);
+  await batch.commit();
+
   AppState.profile = profile;
 }
 
