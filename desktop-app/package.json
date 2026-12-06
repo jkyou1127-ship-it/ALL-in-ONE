@@ -1,0 +1,45 @@
+{
+  "name": "allinone-desktop",
+  "private": true,
+  "version": "1.0.0",
+  "description": "ALL-in-ONE 통합 허브(큐브 타이머 + OBD Cube + License) 데스크톱 앱",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "assemble": "node scripts/assemble-site.mjs",
+    "start": "npm run assemble && electron .",
+    "dist:win": "npm run assemble && electron-builder --win nsis",
+    "dist:win:portable": "npm run assemble && electron-builder --win portable"
+  },
+  "devDependencies": {
+    "electron": "^31.3.0",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "com.cupompu.allinone",
+    "productName": "ALL-in-ONE",
+    "copyright": "Copyright © 2026",
+    "publish": null,
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**/*",
+      "site/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "portable", "arch": ["x64"] }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  }
+}
