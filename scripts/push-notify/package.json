@@ -1,0 +1,10 @@
+{
+  "name": "push-notify",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "description": "5분마다 Firestore를 확인해 대회 시작/신청 승인·반려/메신저 새 메시지를 FCM 푸시로 보내는 스크립트 (GitHub Actions 전용, Firebase Blaze 불필요)",
+  "dependencies": {
+    "firebase-admin": "^12.7.0"
+  }
+}
