@@ -6,6 +6,16 @@
 <title>ALL-in-ONE</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Do+Hyeon&family=Fredoka:wght@600;700&family=Outfit:wght@600;700&display=swap" />
+
+<!-- PWA: 크롬/안드로이드에서 "앱 설치"로 뜨게 해주는 매니페스트 -->
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="icon" href="images/icons/icon-192.png" />
+
+<!-- iOS는 매니페스트를 안 읽으므로 사파리 "홈 화면에 추가" 전용 메타태그를 따로 둔다 -->
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="ALL-in-ONE" />
+<link rel="apple-touch-icon" href="images/icons/apple-touch-icon.png" />
 <style>
   :root {
     --bg: #0f1220;
@@ -85,5 +95,12 @@
       <img src="images/made-by-cupompu.png" alt="made by cupompu" class="credit-logo" />
     </footer>
   </div>
+<script>
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("sw.js").catch(() => {});
+    });
+  }
+</script>
 </body>
 </html>

@@ -7,6 +7,8 @@ on:
       - 'claude/**'
     paths:
       - 'index.html'
+      - 'manifest.webmanifest'
+      - 'sw.js'
       - 'images/**'
       - 'timer/**'
       - 'obdcube/public/**'
@@ -45,6 +47,8 @@ jobs:
         run: |
           mkdir -p site
           cp index.html site/index.html
+          cp manifest.webmanifest site/manifest.webmanifest
+          cp sw.js site/sw.js
           cp -r images site/images
           cp -r timer/dist site/timer
           cp -r obdcube/public site/obdcube
