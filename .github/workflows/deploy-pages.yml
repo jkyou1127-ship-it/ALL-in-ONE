@@ -9,6 +9,7 @@ on:
       - 'index.html'
       - 'manifest.webmanifest'
       - 'sw.js'
+      - 'version.json'
       - 'images/**'
       - 'timer/**'
       - 'obdcube/public/**'
@@ -49,6 +50,7 @@ jobs:
           cp index.html site/index.html
           cp manifest.webmanifest site/manifest.webmanifest
           cp sw.js site/sw.js
+          cp version.json site/version.json
           cp -r images site/images
           cp -r timer/dist site/timer
           cp -r obdcube/public site/obdcube

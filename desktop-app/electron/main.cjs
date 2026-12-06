@@ -1,5 +1,58 @@
-const { app, BrowserWindow, Menu, shell, session } = require("electron");
+const { app, BrowserWindow, Menu, shell, session, dialog } = require("electron");
 const path = require("node:path");
+const https = require("node:https");
+
+// 업데이트 확인(비트로그와 같은 방식: 자동 감지 + 다운로드 안내). 서명/자동설치 없이,
+// 새 버전이 있으면 알려주고 누르면 다운로드 페이지를 기본 브라우저로 연다.
+const VERSION_JSON_URL = "https://jkyou1127-ship-it.github.io/ALL-in-ONE/version.json";
+
+function fetchJson(url) {
+  return new Promise((resolve, reject) => {
+    https
+      .get(url, (res) => {
+        let data = "";
+        res.on("data", (chunk) => (data += chunk));
+        res.on("end", () => {
+          try {
+            resolve(JSON.parse(data));
+          } catch (err) {
+            reject(err);
+          }
+        });
+      })
+      .on("error", reject);
+  });
+}
+
+function compareVersions(a, b) {
+  const pa = String(a).split(".").map(Number);
+  const pb = String(b).split(".").map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const diff = (pa[i] || 0) - (pb[i] || 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+async function checkForUpdate() {
+  try {
+    const remote = await fetchJson(VERSION_JSON_URL);
+    const win = remote.windows;
+    if (!win || compareVersions(win.version, app.getVersion()) <= 0) return;
+
+    const { response } = await dialog.showMessageBox(mainWindow, {
+      type: "info",
+      title: "업데이트 확인",
+      message: `새 버전(${win.version})이 있습니다. 지금 다운로드할까요?`,
+      buttons: ["다운로드", "나중에"],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    if (response === 0) shell.openExternal(win.url);
+  } catch (err) {
+    console.error("업데이트 확인 실패:", err);
+  }
+}
 
 if (process.platform === "win32") {
   app.setAppUserModelId("com.cupompu.allinone");
@@ -87,6 +140,7 @@ app.whenReady().then(() => {
     }
   });
   createWindow();
+  checkForUpdate();
 });
 
 app.on("window-all-closed", () => {
