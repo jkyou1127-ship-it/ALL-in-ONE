@@ -7,8 +7,8 @@
   "scripts": {
     "assemble": "node scripts/assemble-site.mjs",
     "start": "npm run assemble && electron .",
-    "dist:win": "npm run assemble && electron-builder --win nsis",
-    "dist:win:portable": "npm run assemble && electron-builder --win portable"
+    "dist:win": "npm run assemble && electron-builder --win nsis --publish never",
+    "dist:win:portable": "npm run assemble && electron-builder --win portable --publish never"
   },
   "devDependencies": {
     "electron": "^31.3.0",
@@ -18,7 +18,11 @@
     "appId": "com.cupompu.allinone",
     "productName": "ALL-in-ONE",
     "copyright": "Copyright © 2026",
-    "publish": null,
+    "publish": {
+      "provider": "github",
+      "owner": "jkyou1127-ship-it",
+      "repo": "ALL-in-ONE"
+    },
     "directories": {
       "output": "release",
       "buildResources": "build"
@@ -30,8 +34,18 @@
     ],
     "win": {
       "target": [
-        { "target": "nsis", "arch": ["x64"] },
-        { "target": "portable", "arch": ["x64"] }
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
       ],
       "icon": "build/icon.ico"
     },
@@ -41,5 +55,8 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true
     }
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }
