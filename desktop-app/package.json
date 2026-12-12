@@ -1,7 +1,7 @@
 {
   "name": "allinone-desktop",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "ALL-in-ONE 통합 허브(큐브 타이머 + OBD Cube + License) 데스크톱 앱",
   "main": "electron/main.cjs",
   "scripts": {
