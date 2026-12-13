@@ -102,6 +102,14 @@ function createWindow() {
   Menu.setApplicationMenu(null);
   mainWindow.loadFile(path.join(__dirname, "..", "site", "index.html"));
 
+  // 메뉴를 없애서 Ctrl+Shift+I 기본 단축키도 같이 사라졌다 - F12로 개발자 도구를
+  // 직접 토글할 수 있게 해둔다 (문제 생겼을 때 콘솔 에러를 볼 방법이 있어야 함).
+  mainWindow.webContents.on("before-input-event", (event, input) => {
+    if (input.key === "F12") {
+      mainWindow.webContents.toggleDevTools();
+    }
+  });
+
   const revealMainWindow = () => {
     if (!mainWindow) return;
     mainWindow.show();
@@ -114,6 +122,14 @@ function createWindow() {
   // 네트워크가 느리거나 리소스 하나가 끝까지 안 끝나는 경우를 대비한 안전장치 -
   // 8초 지나도 로드가 안 끝났으면 그냥 메인 창을 보여준다(스플래시에 영원히 갇히지 않도록).
   setTimeout(revealMainWindow, 8000);
+  // 로드 자체가 실패하면(파일 경로 문제 등) 8초를 기다릴 필요 없이 바로 창을 보여주고,
+  // 화면이 그냥 까맣게만 뜨는 상황을 막기 위해 에러 내용을 화면에 직접 띄운다.
+  mainWindow.webContents.on("did-fail-load", (event, errorCode, errorDescription) => {
+    revealMainWindow();
+    mainWindow.webContents.executeJavaScript(
+      `document.body.innerHTML = '<div style="color:#fff;background:#0f1220;padding:24px;font-family:sans-serif;white-space:pre-wrap">페이지를 불러오지 못했습니다.\\n${errorCode}: ${String(errorDescription).replace(/'/g, "\\'")}</div>';`
+    ).catch(() => {});
+  });
 
   // 외부 링크는 앱 창이 아니라 OS 기본 브라우저로 연다
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
