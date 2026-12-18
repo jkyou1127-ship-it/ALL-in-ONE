@@ -429,15 +429,17 @@ async function deleteCompetition(compId) {
 
   const eventsSnap = await compRef.collection("events").get();
   await Promise.all(eventsSnap.docs.map(async eventDoc => {
-    const [scramblesSnap, participantsSnap, rosterSnap] = await Promise.all([
+    const [scramblesSnap, participantsSnap, rosterSnap, titleMatchesSnap] = await Promise.all([
       eventDoc.ref.collection("scrambles").get(),
       eventDoc.ref.collection("participants").get(),
-      eventDoc.ref.collection("roster").get()
+      eventDoc.ref.collection("roster").get(),
+      eventDoc.ref.collection("titleMatches").get()
     ]);
     await Promise.all([
       ...scramblesSnap.docs.map(d => d.ref.delete()),
       ...participantsSnap.docs.map(d => d.ref.delete()),
-      ...rosterSnap.docs.map(d => d.ref.delete())
+      ...rosterSnap.docs.map(d => d.ref.delete()),
+      ...titleMatchesSnap.docs.map(d => d.ref.delete())
     ]);
     await eventDoc.ref.delete();
   }));
@@ -584,7 +586,7 @@ async function deleteScramble(compId, eventId, scrambleId) {
     .delete();
 }
 
-async function applyToParticipate(compId, eventId) {
+async function applyToParticipate(compId, eventId, extra) {
   const eventRef = db.collection("competitions").doc(compId).collection("events").doc(eventId);
   const uid = AppState.user.uid;
 
@@ -604,14 +606,94 @@ async function applyToParticipate(compId, eventId) {
     throw err;
   }
 
-  return eventRef.collection("participants").add({
+  const participant = {
     nickname: AppState.profile.nickname,
     obdId: AppState.profile.obdId || null,
     uid,
     roundTimes: { 1: [] },
     roundMeta: { 1: { status: "", rank: null } },
     createdAt: firebase.firestore.FieldValue.serverTimestamp()
+  };
+  // 챔피언전(1:1 타이틀전) 종목은 신청 시 본인 기록(AO5/이전 대회 기록)을 함께 받아서
+  // 주최자가 챔피언·도전자를 정할 때 참고하게 한다.
+  if (extra && extra.ao5Record) participant.ao5Record = extra.ao5Record;
+  if (extra && extra.previousRecord) participant.previousRecord = extra.previousRecord;
+
+  return eventRef.collection("participants").add(participant);
+}
+
+// ---- 챔피언전(1:1 타이틀 매치) ----
+// 종목(event) 문서의 currentChampionUid/currentChampionNickname이 "현재 챔피언"이다.
+// 도전 순서·최초 챔피언·재도전 허용 여부는 전부 주최자 재량이라 자동 로직이 없고,
+// 주최자가 매번 직접 챔피언을 지정하고 매치를 만든다.
+async function setEventChampion(compId, eventId, { uid, nickname }) {
+  await db.collection("competitions").doc(compId).collection("events").doc(eventId).update({
+    currentChampionUid: uid || null,
+    currentChampionNickname: nickname || null
   });
+}
+
+// scrambles: 최대 5개 문자열 배열(5판3선승). 현재 챔피언을 매치 생성 시점 기준으로
+// 스냅샷해서 저장 - 매치 도중 챔피언이 바뀌는 일은 없으니 혼동을 막는다.
+async function createTitleMatch(compId, eventId, { championUid, championNickname, challengerUid, challengerNickname, scrambles }) {
+  const games = (scrambles || []).filter(s => s && s.trim()).map(s => ({ scramble: s.trim(), championTime: "", challengerTime: "" }));
+  return db.collection("competitions").doc(compId).collection("events").doc(eventId)
+    .collection("titleMatches").add({
+      championUid, championNickname,
+      challengerUid, challengerNickname,
+      games,
+      status: "ongoing",
+      winnerUid: null,
+      winnerNickname: null,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+}
+
+async function fetchTitleMatches(compId, eventId) {
+  const snap = await db.collection("competitions").doc(compId)
+    .collection("events").doc(eventId).collection("titleMatches").get();
+  const list = [];
+  snap.forEach(doc => list.push({ id: doc.id, ...doc.data() }));
+  list.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+  return list;
+}
+
+// 본인(챔피언 또는 도전자)이 자기 쪽 게임 기록만 입력. role은 "championTime"/"challengerTime".
+// games는 배열이라 Firestore는 "games.0.championTime" 같은 점(.) 경로 업데이트를
+// 지원하지 않으므로(배열 인덱스는 경로로 못 들어감 - 맵 필드만 가능), 전체 배열을
+// 읽어서 해당 게임만 바꾼 뒤 통째로 다시 써야 한다.
+async function submitTitleMatchTime(compId, eventId, matchId, gameIndex, role, time) {
+  const ref = db.collection("competitions").doc(compId).collection("events").doc(eventId)
+    .collection("titleMatches").doc(matchId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new Error("매치를 찾을 수 없습니다.");
+  const games = snap.data().games || [];
+  if (!games[gameIndex]) throw new Error("게임 정보를 찾을 수 없습니다.");
+  games[gameIndex] = { ...games[gameIndex], [role]: time };
+  await ref.update({ games });
+}
+
+// 주최자 전용: 매치를 확정하고(승자 기록), 원하면 챔피언 교체까지 함께 처리.
+async function finalizeTitleMatch(compId, eventId, matchId, { winnerUid, winnerNickname, promote }) {
+  const batch = db.batch();
+  const matchRef = db.collection("competitions").doc(compId).collection("events").doc(eventId)
+    .collection("titleMatches").doc(matchId);
+  batch.update(matchRef, {
+    status: "completed",
+    winnerUid,
+    winnerNickname,
+    completedAt: firebase.firestore.FieldValue.serverTimestamp()
+  });
+  if (promote) {
+    const eventRef = db.collection("competitions").doc(compId).collection("events").doc(eventId);
+    batch.update(eventRef, { currentChampionUid: winnerUid, currentChampionNickname: winnerNickname });
+  }
+  await batch.commit();
+}
+
+async function deleteTitleMatch(compId, eventId, matchId) {
+  await db.collection("competitions").doc(compId).collection("events").doc(eventId)
+    .collection("titleMatches").doc(matchId).delete();
 }
 
 async function fetchRoster(compId, eventId) {

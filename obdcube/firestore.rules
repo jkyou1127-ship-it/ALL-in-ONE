@@ -313,6 +313,23 @@ service cloud.firestore {
           allow update: if false;
           allow delete: if isSignedIn() && (isAdmin() || isOrganizer() || request.auth.uid == uid);
         }
+
+        // 챔피언전(1:1 타이틀 매치) - 생성/확정/삭제는 주최자측만, 기록 입력은
+        // 매치 당사자(챔피언·도전자) 본인도 대회가 끝나기 전까지는 가능하다
+        // (기존 roundTimes 자기 입력과 같은 신뢰 수준 - 상대방 칸까지 못 건드리게
+        // 막는 필드 단위 검증은 하지 않음).
+        match /titleMatches/{matchId} {
+          allow read: if isSignedIn();
+          allow create: if isSignedIn() && (isAdmin() || isOrganizer() || isStaff());
+          allow update: if isSignedIn() && (
+                            isAdmin() || isOrganizer() || isStaff() ||
+                            (isCompActive() &&
+                             resource.data.status != 'completed' &&
+                             (resource.data.championUid == request.auth.uid ||
+                              resource.data.challengerUid == request.auth.uid))
+                          );
+          allow delete: if isSignedIn() && (isAdmin() || isOrganizer() || isStaff());
+        }
       }
     }
   }

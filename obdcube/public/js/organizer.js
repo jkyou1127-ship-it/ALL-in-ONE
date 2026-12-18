@@ -1010,6 +1010,18 @@ function createJoinApplyController(ids, isEligible) {
             ${escapeHtml(ev.name)}
           </label>
         `).join("");
+
+    // 챔피언전(1:1 타이틀전) 종목이 하나라도 있으면, 신청 시 본인 기록(AO5/이전
+    // 대회 기록)을 함께 받는다 - 주최자가 챔피언·도전자를 정할 때 참고용.
+    if (ids.recordFields) {
+      const hasChampionEvent = events.some(ev => normalizeFormat(ev.format) === "champion");
+      el(ids.recordFields).classList.toggle("hidden", !hasChampionEvent);
+      if (hasChampionEvent) {
+        const mine = myEntries.find(({ ev }) => normalizeFormat(ev.format) === "champion")?.mine;
+        el(ids.ao5Input).value = mine?.ao5Record || "";
+        el(ids.prevRecordInput).value = mine?.previousRecord || "";
+      }
+    }
   }
 
   el(ids.backBtn).addEventListener("click", () => {
@@ -1044,9 +1056,15 @@ function createJoinApplyController(ids, isEligible) {
     if (toCancel.length > 0 && !confirm("체크 해제한 종목의 참가를 취소할까요? 입력한 기록도 함께 삭제됩니다.")) {
       return;
     }
+    let recordExtra = null;
+    if (ids.recordFields && !el(ids.recordFields).classList.contains("hidden")) {
+      const ao5Record = el(ids.ao5Input).value.trim();
+      if (!ao5Record) { showToast("AO5 기록을 입력해주세요.", "error"); return; }
+      recordExtra = { ao5Record, previousRecord: el(ids.prevRecordInput).value.trim() };
+    }
     try {
       await Promise.all([
-        ...toApply.map(eventId => applyToParticipate(compId, eventId)),
+        ...toApply.map(eventId => applyToParticipate(compId, eventId, recordExtra)),
         ...toCancel.map(entry => deleteParticipant(compId, entry.ev.id, entry.mine.id))
       ]);
       showToast("저장했습니다.", "success");
@@ -1071,7 +1089,10 @@ const regularJoinApply = createJoinApplyController({
   form: "form-joinapply",
   checkboxes: "joinapply-events-checkboxes",
   backBtn: "btn-joinapply-back",
-  selectAllBtn: "btn-joinapply-select-all"
+  selectAllBtn: "btn-joinapply-select-all",
+  recordFields: "joinapply-record-fields",
+  ao5Input: "joinapply-ao5-record",
+  prevRecordInput: "joinapply-previous-record"
 }, c => !isMinifastCompetition(c));
 
 async function renderJoinApplyList() {
@@ -1633,7 +1654,12 @@ async function renderEventsList(comp, isEnded) {
       `;
     }).join("") || "<p class='desc'>등록된 스크램블이 없습니다.</p>";
 
-    const participantsHtml = canManageParticipants ? await buildParticipantsPanel(comp.id, ev, isEnded, recordsLocked) : "";
+    let participantsHtml = "";
+    if (normalizeFormat(ev.format) === "champion") {
+      participantsHtml = await renderTitleMatchPanel(comp, ev, canManageEvents, isEnded);
+    } else if (canManageParticipants) {
+      participantsHtml = await buildParticipantsPanel(comp.id, ev, isEnded, recordsLocked);
+    }
 
     return `
       <div class="event-block" data-event-id="${ev.id}">
@@ -1645,6 +1671,7 @@ async function renderEventsList(comp, isEnded) {
               <option value="ao5" ${normalizeFormat(ev.format) === "ao5" ? "selected" : ""}>Ao5 (5회 평균)</option>
               <option value="mo3" ${normalizeFormat(ev.format) === "mo3" ? "selected" : ""}>Mo3 (3회 평균)</option>
               <option value="single" ${normalizeFormat(ev.format) === "single" ? "selected" : ""}>단일 (1회)</option>
+              <option value="champion" ${normalizeFormat(ev.format) === "champion" ? "selected" : ""}>챔피언전 (1:1, 5판3선승)</option>
             </select>
             <input type="number" min="1" class="event-final-round-input" data-event="${ev.id}"
                    value="${ev.finalRoundOverride != null ? ev.finalRoundOverride : ""}"
@@ -1677,6 +1704,7 @@ async function renderEventsList(comp, isEnded) {
   container.innerHTML = blocks.join("");
   attachEventBlockHandlers(comp.id, canManageEvents);
   if (canManageParticipants) attachParticipantHandlers(comp.id);
+  attachTitleMatchHandlers(comp.id, canManageEvents);
 }
 
 // ---- 참가자 / 진출·탈락 / 순위 / 기록 (주최자·관리자 전용) ----
@@ -1764,6 +1792,222 @@ async function buildParticipantsPanel(compId, ev, isEnded, recordsLocked) {
       </div>
     </div>
   `;
+}
+
+// ---- 챔피언전(1:1, 5판3선승 타이틀 매치) ----
+// 다음 도전자·최초 챔피언·재도전 허용·대회 종료는 전부 주최자 재량이라, 이 패널은
+// 자동 매칭/진행 로직 없이 "주최자가 직접 챔피언을 지정하고 매치를 만든다"는
+// 단순한 흐름만 제공한다. 등록(참가 신청) 때 받은 AO5/이전 대회 기록은 여기
+// 참가자 목록에 함께 보여줘서 주최자가 도전자를 고를 때 참고하게 한다.
+async function renderTitleMatchPanel(comp, ev, canManage, isEnded) {
+  const compId = comp.id;
+  const eventId = ev.id;
+  const myUid = AppState.user ? AppState.user.uid : null;
+  const [participants, matches] = await Promise.all([
+    fetchParticipants(compId, eventId),
+    fetchTitleMatches(compId, eventId)
+  ]);
+
+  const championUid = ev.currentChampionUid || null;
+  const championNickname = ev.currentChampionNickname || null;
+
+  const championLine = championNickname
+    ? `<p class="desc">현재 챔피언: <strong>${escapeHtml(championNickname)}</strong></p>`
+    : `<p class="desc">아직 챔피언이 지정되지 않았습니다.</p>`;
+
+  const adminControlsHtml = (!canManage || isEnded) ? "" : `
+    <div class="inline-form">
+      <select class="title-champion-select" data-event="${eventId}">
+        <option value="">챔피언 선택...</option>
+        ${participants.map(p => `<option value="${p.uid || ""}" data-nickname="${escapeHtml(p.nickname)}">${escapeHtml(p.nickname)}</option>`).join("")}
+      </select>
+      <button type="button" class="btn small title-set-champion" data-event="${eventId}">챔피언 지정</button>
+    </div>
+    <form class="inline-form title-create-match-form" data-event="${eventId}">
+      <select class="title-challenger-select" required>
+        <option value="">도전자 선택...</option>
+        ${participants.map(p => `<option value="${p.uid || ""}" data-nickname="${escapeHtml(p.nickname)}">${escapeHtml(p.nickname)} ${p.ao5Record ? `(AO5 ${escapeHtml(p.ao5Record)})` : ""}</option>`).join("")}
+      </select>
+      ${[1, 2, 3, 4, 5].map(i => `
+        <span class="inline-form" style="display:inline-flex">
+          <input type="text" class="title-match-scramble" placeholder="${i}게임 스크램블" style="min-width:160px" />
+          <button type="button" class="btn small title-gen-scramble" data-name="${escapeHtml(ev.name)}">생성</button>
+        </span>
+      `).join("")}
+      <button type="submit" class="btn small primary">새 매치 생성</button>
+    </form>
+    <details>
+      <summary>참가자 기록 보기 (${participants.length}명)</summary>
+      <div class="table-scroll">
+        <table class="participants-table">
+          <thead><tr><th>이름</th><th>AO5</th><th>이전 대회 기록</th></tr></thead>
+          <tbody>${participants.map(p => `
+            <tr><td>${escapeHtml(p.nickname)}</td><td>${escapeHtml(p.ao5Record || "-")}</td><td>${escapeHtml(p.previousRecord || "-")}</td></tr>
+          `).join("") || `<tr><td colspan="3" class="desc">등록된 참가자가 없습니다.</td></tr>`}</tbody>
+        </table>
+      </div>
+    </details>
+  `;
+
+  const matchesHtml = matches.map(m => {
+    const score = titleMatchScore(m.games);
+    const isMine = !isEnded && m.status === "ongoing" && (myUid === m.championUid || myUid === m.challengerUid);
+    const gamesHtml = m.games.map((g, i) => {
+      const champCell = (canManage || (isMine && myUid === m.championUid))
+        ? `<input type="text" class="title-game-input" data-event="${eventId}" data-match="${m.id}" data-game="${i}" data-role="championTime" value="${escapeHtml(g.championTime || "")}" placeholder="기록/DNF" ${m.status !== "ongoing" || isEnded ? "disabled" : ""} />`
+        : escapeHtml(g.championTime || "-");
+      const challCell = (canManage || (isMine && myUid === m.challengerUid))
+        ? `<input type="text" class="title-game-input" data-event="${eventId}" data-match="${m.id}" data-game="${i}" data-role="challengerTime" value="${escapeHtml(g.challengerTime || "")}" placeholder="기록/DNF" ${m.status !== "ongoing" || isEnded ? "disabled" : ""} />`
+        : escapeHtml(g.challengerTime || "-");
+      return `<tr><td>${i + 1}</td><td class="scramble-text">${escapeHtml(g.scramble)}</td><td>${champCell}</td><td>${challCell}</td></tr>`;
+    }).join("");
+
+    const finalizeHtml = (!canManage || m.status !== "ongoing" || isEnded) ? "" : `
+      <div class="inline-form">
+        <select class="title-winner-select" data-event="${eventId}" data-match="${m.id}">
+          <option value="${m.championUid}" data-nickname="${escapeHtml(m.championNickname)}" ${score.leader === "champion" ? "selected" : ""}>${escapeHtml(m.championNickname)} 승</option>
+          <option value="${m.challengerUid}" data-nickname="${escapeHtml(m.challengerNickname)}" ${score.leader === "challenger" ? "selected" : ""}>${escapeHtml(m.challengerNickname)} 승</option>
+        </select>
+        <label><input type="checkbox" class="title-promote-checkbox" checked /> 챔피언 교체</label>
+        <button type="button" class="btn small primary title-finalize-match" data-event="${eventId}" data-match="${m.id}">매치 확정</button>
+        <button type="button" class="btn small danger title-delete-match" data-event="${eventId}" data-match="${m.id}">삭제</button>
+      </div>
+    `;
+
+    const resultLine = m.status === "completed"
+      ? `<p class="desc">결과: <strong>${escapeHtml(m.winnerNickname)}</strong> 승 (${score.championWins}:${score.challengerWins})</p>`
+      : `<p class="desc">진행 중 - ${escapeHtml(m.championNickname)} ${score.championWins} : ${score.challengerWins} ${escapeHtml(m.challengerNickname)}${score.decided ? " (3승 달성, 주최자 확정 대기)" : ""}</p>`;
+
+    return `
+      <div class="item-card" data-match-id="${m.id}">
+        <strong>${escapeHtml(m.championNickname)} (챔피언) vs ${escapeHtml(m.challengerNickname)} (도전자)</strong>
+        ${resultLine}
+        <div class="table-scroll">
+          <table class="participants-table">
+            <thead><tr><th>#</th><th>스크램블</th><th>챔피언</th><th>도전자</th></tr></thead>
+            <tbody>${gamesHtml}</tbody>
+          </table>
+        </div>
+        ${finalizeHtml}
+      </div>
+    `;
+  }).join("") || "<p class='desc'>아직 생성된 매치가 없습니다.</p>";
+
+  return `
+    <div class="participants-panel title-match-panel">
+      <h5>챔피언전</h5>
+      ${championLine}
+      ${adminControlsHtml}
+      ${matchesHtml}
+    </div>
+  `;
+}
+
+function attachTitleMatchHandlers(compId, canManage) {
+  const container = el("events-list");
+
+  if (canManage) {
+    container.querySelectorAll(".title-gen-scramble").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const input = btn.previousElementSibling;
+        const generated = generateScramble(btn.dataset.name);
+        input.value = generated || "(자동 생성 불가: 직접 입력하세요)";
+      });
+    });
+
+    container.querySelectorAll(".title-set-champion").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const sel = btn.previousElementSibling;
+        const option = sel.selectedOptions[0];
+        if (!sel.value || !option) { showToast("챔피언으로 지정할 참가자를 선택해주세요.", "error"); return; }
+        try {
+          await setEventChampion(compId, btn.dataset.event, { uid: sel.value, nickname: option.dataset.nickname });
+          const comp = await fetchCompetition(compId);
+          await renderEventsList(comp, comp.status === "ended");
+          showToast("챔피언을 지정했습니다.", "success");
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+    });
+
+    container.querySelectorAll(".title-create-match-form").forEach(form => {
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const eventId = form.dataset.event;
+        const challengerSel = form.querySelector(".title-challenger-select");
+        const option = challengerSel.selectedOptions[0];
+        if (!challengerSel.value || !option) { showToast("도전자를 선택해주세요.", "error"); return; }
+        const scrambles = Array.from(form.querySelectorAll(".title-match-scramble")).map(i => i.value.trim());
+        if (!scrambles.some(s => s)) { showToast("스크램블을 1개 이상 입력하거나 생성해주세요.", "error"); return; }
+        try {
+          const comp = await fetchCompetition(compId);
+          const ev = (await fetchEvents(compId)).find(e2 => e2.id === eventId);
+          if (!ev || !ev.currentChampionNickname) { showToast("먼저 챔피언을 지정해주세요.", "error"); return; }
+          await createTitleMatch(compId, eventId, {
+            championUid: ev.currentChampionUid,
+            championNickname: ev.currentChampionNickname,
+            challengerUid: challengerSel.value,
+            challengerNickname: option.dataset.nickname,
+            scrambles
+          });
+          await renderEventsList(comp, comp.status === "ended");
+          showToast("매치를 생성했습니다.", "success");
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+    });
+
+    container.querySelectorAll(".title-finalize-match").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const panel = btn.closest(".item-card");
+        const winnerSel = panel.querySelector(".title-winner-select");
+        const option = winnerSel.selectedOptions[0];
+        const promote = panel.querySelector(".title-promote-checkbox").checked;
+        if (!confirm(`${option.dataset.nickname}의 승리로 매치를 확정할까요?${promote ? " (챔피언이 교체됩니다)" : ""}`)) return;
+        try {
+          await finalizeTitleMatch(compId, btn.dataset.event, btn.dataset.match, {
+            winnerUid: winnerSel.value,
+            winnerNickname: option.dataset.nickname,
+            promote
+          });
+          const comp = await fetchCompetition(compId);
+          await renderEventsList(comp, comp.status === "ended");
+          showToast("매치를 확정했습니다.", "success");
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+    });
+
+    container.querySelectorAll(".title-delete-match").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        if (!confirm("이 매치를 삭제할까요?")) return;
+        try {
+          await deleteTitleMatch(compId, btn.dataset.event, btn.dataset.match);
+          const comp = await fetchCompetition(compId);
+          await renderEventsList(comp, comp.status === "ended");
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+    });
+  }
+
+  // 본인(챔피언·도전자) 기록 입력 - 주최자 여부와 무관하게 항상 연결.
+  container.querySelectorAll(".title-game-input").forEach(input => {
+    if (input.disabled) return;
+    input.addEventListener("change", async () => {
+      try {
+        await submitTitleMatchTime(compId, input.dataset.event, input.dataset.match, Number(input.dataset.game), input.dataset.role, input.value.trim());
+        const comp = await fetchCompetition(compId);
+        await renderEventsList(comp, comp.status === "ended");
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+  });
 }
 
 function getRoundDataFromRow(tr) {

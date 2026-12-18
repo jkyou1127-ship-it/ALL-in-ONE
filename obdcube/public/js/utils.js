@@ -184,7 +184,7 @@ function formatSecondsToTime(seconds) {
 
 // 종목 기록 형식: "ao5"(5회 중 최고/최저 제외 평균), "mo3"(3회 단순 평균), "single"(1회 단일 기록)
 function normalizeFormat(format) {
-  return ["ao5", "mo3", "single"].includes(format) ? format : "ao5";
+  return ["ao5", "mo3", "single", "champion"].includes(format) ? format : "ao5";
 }
 
 function solveCountForFormat(format) {
@@ -196,7 +196,33 @@ function solveCountForFormat(format) {
 function formatLabel(format) {
   if (format === "mo3") return "Mo3";
   if (format === "single") return "단일";
+  if (format === "champion") return "챔피언전";
   return "Ao5";
+}
+
+// 챔피언전 매치 한 판(게임)의 승자를 가린다. 둘 다 기록을 제출해야 결정되고,
+// 그 전(아직 한쪽만 제출)이나 둘 다 DNF/동시간이면 null(미결정)을 돌려준다 -
+// 그 경우는 주최자가 직접 판단하도록 자동 집계에서 제외한다.
+function titleMatchGameWinner(game) {
+  if (!game || !game.championTime || !game.challengerTime) return null;
+  const c = parseTimeToSeconds(game.championTime);
+  const ch = parseTimeToSeconds(game.challengerTime);
+  if (c === Infinity && ch === Infinity) return null;
+  if (c === ch) return null;
+  return c < ch ? "champion" : "challenger";
+}
+
+// 매치 전체(최대 5게임, 3선승)의 현재 스코어와 결정 여부를 계산한다.
+function titleMatchScore(games) {
+  let championWins = 0, challengerWins = 0;
+  (games || []).forEach(g => {
+    const w = titleMatchGameWinner(g);
+    if (w === "champion") championWins++;
+    else if (w === "challenger") challengerWins++;
+  });
+  const decided = championWins >= 3 || challengerWins >= 3;
+  const leader = championWins > challengerWins ? "champion" : (challengerWins > championWins ? "challenger" : null);
+  return { championWins, challengerWins, decided, leader };
 }
 
 function resultLabelForFormat(format) {
