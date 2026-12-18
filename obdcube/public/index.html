@@ -278,7 +278,10 @@
             <label>AO5 기록</label>
             <input type="text" id="joinapply-ao5-record" placeholder="예: 8.52" />
             <label>이전 대회 기록 (선택)</label>
-            <input type="text" id="joinapply-previous-record" placeholder="예: 2025 OO대회 3x3 1위" />
+            <select id="joinapply-previous-record-picker">
+              <option value="">OBD에 등록된 내 기록에서 선택...</option>
+            </select>
+            <input type="text" id="joinapply-previous-record" placeholder="또는 직접 입력 (예: 2025 OO대회 3x3 1위)" />
           </div>
           <button type="submit" class="btn primary">저장</button>
         </form>

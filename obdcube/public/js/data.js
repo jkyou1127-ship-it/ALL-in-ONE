@@ -152,6 +152,35 @@ async function fetchCompetitions() {
   return list;
 }
 
+// 챔피언전 참가 신청 시 "이전 대회 기록"을 직접 타이핑하지 않고 OBD에 이미
+// 등록된 본인의 과거(종료된) 대회 결과에서 골라 쓸 수 있게 한다 - 입상 내역
+// 페이지와 같은 방식(전 대회를 돌며 종목·참가자를 훑는다)으로 구한다.
+// 집계 비용이 있어 호출하는 쪽에서 꼭 필요할 때만 불러야 한다.
+async function fetchMyCompetitionHistory(uid) {
+  const comps = (await fetchCompetitions()).filter(c => c.status === "ended");
+  const history = [];
+  for (const comp of comps) {
+    const events = await fetchEvents(comp.id);
+    for (const ev of events) {
+      const format = normalizeFormat(ev.format);
+      if (format === "champion") continue; // 챔피언전은 평균/순위 개념이 없음
+      const participants = await fetchParticipants(comp.id, ev.id);
+      const mine = participants.find(p => p.uid === uid);
+      if (!mine) continue;
+      const finalRound = effectiveFinalRound(ev);
+      const placements = computeAutoPlacements(participants, format, finalRound);
+      const myPlacement = placements.find(pl => pl.p.id === mine.id);
+      if (!myPlacement || myPlacement.average === Infinity) continue;
+      history.push({
+        label: `${comp.title} ${canonicalEventName(ev.name)} (${formatLabel(format)} ${formatSecondsToTime(myPlacement.average)}${myPlacement.rank != null ? ", " + myPlacement.rank + "위" : ""})`,
+        startDate: comp.startDate || ""
+      });
+    }
+  }
+  history.sort((a, b) => b.startDate.localeCompare(a.startDate));
+  return history;
+}
+
 async function fetchMyCompetitions() {
   const [ownSnap, coSnap] = await Promise.all([
     db.collection("competitions").where("organizerUid", "==", AppState.user.uid).get(),

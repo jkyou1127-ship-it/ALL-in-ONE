@@ -1020,6 +1020,17 @@ function createJoinApplyController(ids, isEligible) {
         const mine = myEntries.find(({ ev }) => normalizeFormat(ev.format) === "champion")?.mine;
         el(ids.ao5Input).value = mine?.ao5Record || "";
         el(ids.prevRecordInput).value = mine?.previousRecord || "";
+        if (ids.prevRecordPicker) {
+          const picker = el(ids.prevRecordPicker);
+          picker.innerHTML = "<option value=''>불러오는 중...</option>";
+          fetchMyCompetitionHistory(AppState.user.uid).then(history => {
+            picker.innerHTML = `<option value="">OBD에 등록된 내 기록에서 선택...</option>` +
+              history.map(h => `<option value="${escapeHtml(h.label)}">${escapeHtml(h.label)}</option>`).join("");
+            if (history.length === 0) picker.innerHTML = `<option value="">등록된 대회 기록이 없습니다 (직접 입력하세요)</option>`;
+          }).catch(() => {
+            picker.innerHTML = `<option value="">불러오기 실패 (직접 입력하세요)</option>`;
+          });
+        }
       }
     }
   }
@@ -1028,6 +1039,12 @@ function createJoinApplyController(ids, isEligible) {
     currentCompId = null;
     renderList();
   });
+
+  if (ids.prevRecordPicker) {
+    el(ids.prevRecordPicker).addEventListener("change", (e) => {
+      if (e.target.value) el(ids.prevRecordInput).value = e.target.value;
+    });
+  }
 
   el(ids.selectAllBtn).addEventListener("click", () => {
     el(ids.checkboxes).querySelectorAll("input").forEach(cb => { cb.checked = true; });
@@ -1092,7 +1109,8 @@ const regularJoinApply = createJoinApplyController({
   selectAllBtn: "btn-joinapply-select-all",
   recordFields: "joinapply-record-fields",
   ao5Input: "joinapply-ao5-record",
-  prevRecordInput: "joinapply-previous-record"
+  prevRecordInput: "joinapply-previous-record",
+  prevRecordPicker: "joinapply-previous-record-picker"
 }, c => !isMinifastCompetition(c));
 
 async function renderJoinApplyList() {
