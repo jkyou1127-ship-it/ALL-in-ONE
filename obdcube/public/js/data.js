@@ -939,3 +939,83 @@ async function reclaimLegacyCompetitions() {
   }
   return { claimed: claimedCount };
 }
+
+// ---- 게스트 "닉네임으로 재접속" 요청 (관리자 승인制) ----
+// 요청 생성(requestGuestReclaim)은 auth.js에 있다. 여기는 관리자가 요청을
+// 처리하는 쪽 - 위 reclaimLegacyCompetitions와 같은 패턴(모든 대회를 훑어
+// 옛 uid를 새 uid로 옮김)이되, 이메일 매칭이 아니라 관리자가 승인한 특정
+// 요청(oldUid -> newUid) 하나를 대상으로 하고, roster·titleMatches까지 옮긴다.
+async function fetchPendingGuestReclaims() {
+  const snap = await db.collection("guestReclaimRequests").where("status", "==", "pending").get();
+  const list = [];
+  snap.forEach(doc => list.push({ id: doc.id, ...doc.data() }));
+  list.sort((a, b) => (a.createdAt?.seconds || 0) - (b.createdAt?.seconds || 0));
+  return list;
+}
+
+async function rejectGuestReclaim(requestId) {
+  await db.collection("guestReclaimRequests").doc(requestId).delete();
+}
+
+async function approveGuestReclaim(request) {
+  const { oldUid, newUid, nickname } = request;
+
+  const oldProfileSnap = await db.collection("users").doc(oldUid).get();
+  if (!oldProfileSnap.exists) {
+    await db.collection("guestReclaimRequests").doc(request.id).delete();
+    throw new Error("예전 계정을 찾을 수 없습니다 (이미 처리되었거나 삭제된 계정일 수 있습니다).");
+  }
+  const oldProfile = oldProfileSnap.data();
+
+  const compsSnap = await db.collection("competitions").get();
+  for (const compDoc of compsSnap.docs) {
+    const comp = compDoc.data();
+    const compRef = compDoc.ref;
+    const patch = {};
+    if (comp.organizerUid === oldUid) {
+      patch.organizerUid = newUid;
+      patch.organizerNickname = nickname;
+    }
+    if (Array.isArray(comp.coOrganizerUids) && comp.coOrganizerUids.includes(oldUid)) {
+      patch.coOrganizerUids = comp.coOrganizerUids.map(u => (u === oldUid ? newUid : u));
+    }
+    if (Array.isArray(comp.staffUids) && comp.staffUids.includes(oldUid)) {
+      patch.staffUids = comp.staffUids.map(u => (u === oldUid ? newUid : u));
+    }
+    if (Object.keys(patch).length > 0) await compRef.update(patch);
+
+    const eventsSnap = await compRef.collection("events").get();
+    for (const eventDoc of eventsSnap.docs) {
+      const eventRef = eventDoc.ref;
+
+      const participantsSnap = await eventRef.collection("participants").where("uid", "==", oldUid).get();
+      await Promise.all(participantsSnap.docs.map(d => d.ref.update({ uid: newUid, nickname })));
+
+      const rosterDoc = await eventRef.collection("roster").doc(oldUid).get();
+      if (rosterDoc.exists) {
+        await eventRef.collection("roster").doc(newUid).set(rosterDoc.data());
+        await rosterDoc.ref.delete();
+      }
+
+      const matchesSnap = await eventRef.collection("titleMatches").get();
+      for (const m of matchesSnap.docs) {
+        const match = m.data();
+        const matchPatch = {};
+        if (match.championUid === oldUid) matchPatch.championUid = newUid;
+        if (match.challengerUid === oldUid) matchPatch.challengerUid = newUid;
+        if (Object.keys(matchPatch).length > 0) await m.ref.update(matchPatch);
+      }
+    }
+  }
+
+  await db.collection("nicknames").doc(nickname).set({ uid: newUid });
+  await db.collection("users").doc(newUid).set({
+    nickname,
+    obdId: oldProfile.obdId || null,
+    isGuest: true,
+    guestPinHash: oldProfile.guestPinHash || null,
+    createdAt: firebase.firestore.FieldValue.serverTimestamp()
+  });
+  await db.collection("users").doc(oldUid).delete();
+  await db.collection("guestReclaimRequests").doc(request.id).update({ status: "approved" });
+}

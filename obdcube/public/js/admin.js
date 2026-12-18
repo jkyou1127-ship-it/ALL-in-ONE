@@ -1,7 +1,54 @@
 // 관리자 페이지: 대회 주최 신청 승인/반려, 관리자 지정
 
 async function renderAdminView() {
-  await Promise.all([renderPendingApplications(), renderReviewedApplications(), renderAdminsList(), renderGlobalAnnouncementAdmin()]);
+  await Promise.all([
+    renderPendingApplications(), renderReviewedApplications(), renderAdminsList(),
+    renderGlobalAnnouncementAdmin(), renderGuestReclaimRequests()
+  ]);
+}
+
+async function renderGuestReclaimRequests() {
+  const container = el("admin-guest-reclaim-list");
+  const list = await fetchPendingGuestReclaims();
+  if (list.length === 0) {
+    container.innerHTML = "<p class='desc'>대기 중인 재접속 요청이 없습니다.</p>";
+    return;
+  }
+  container.innerHTML = list.map(req => `
+    <div class="item-card" data-id="${req.id}">
+      <div class="info"><strong>${escapeHtml(req.nickname)}</strong></div>
+      <div class="actions">
+        <button class="btn small success btn-approve-reclaim" data-id="${req.id}">승인</button>
+        <button class="btn small danger btn-reject-reclaim" data-id="${req.id}">거절</button>
+      </div>
+    </div>
+  `).join("");
+
+  container.querySelectorAll(".btn-approve-reclaim").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const req = list.find(r => r.id === btn.dataset.id);
+      if (!confirm(`"${req.nickname}" 재접속 요청을 승인할까요? 예전 계정의 대회 참가/챔피언전 기록이 전부 새 계정으로 옮겨집니다.`)) return;
+      try {
+        await approveGuestReclaim(req);
+        showToast("승인했습니다. 기록을 옮겼습니다.", "success");
+        await renderGuestReclaimRequests();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+  });
+
+  container.querySelectorAll(".btn-reject-reclaim").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      if (!confirm("이 재접속 요청을 거절할까요?")) return;
+      try {
+        await rejectGuestReclaim(btn.dataset.id);
+        await renderGuestReclaimRequests();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+  });
 }
 
 async function renderGlobalAnnouncementAdmin() {

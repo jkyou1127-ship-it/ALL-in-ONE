@@ -53,7 +53,21 @@ el("form-signup").addEventListener("submit", async (e) => {
 
 el("btn-guest-login").addEventListener("click", async () => {
   try {
-    await signInAsGuest(el("guest-nickname").value);
+    await signInAsGuest(el("guest-nickname").value, el("guest-pin").value);
+  } catch (err) {
+    showToast(translateAuthError(err), "error");
+  }
+});
+
+el("btn-guest-reclaim-toggle").addEventListener("click", () => {
+  el("form-guest-reclaim").classList.toggle("hidden");
+});
+
+el("form-guest-reclaim").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    await requestGuestReclaim(el("reclaim-nickname").value, el("reclaim-pin").value);
+    showToast("재접속 요청을 보냈습니다. 관리자가 승인하면 자동으로 반영됩니다.", "success");
   } catch (err) {
     showToast(translateAuthError(err), "error");
   }

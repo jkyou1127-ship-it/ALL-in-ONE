@@ -30,8 +30,11 @@ service cloud.firestore {
     match /users/{uid} {
       allow read: if isSignedIn();
       allow create: if isSignedIn() && request.auth.uid == uid;
-      allow update: if isSignedIn() && request.auth.uid == uid;
-      allow delete: if isSignedIn() && request.auth.uid == uid;
+      // update/delete에 isAdmin()이 있는 건 게스트 "닉네임으로 재접속" 승인 시,
+      // 관리자가 예전 계정(uid) 프로필을 지우고 새 계정(uid) 프로필에 옮겨 쓰기
+      // 위함이다 (guestReclaimRequests 참고).
+      allow update: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow delete: if isSignedIn() && (request.auth.uid == uid || isAdmin());
 
       // 큐브 타이머 앱(../../timer)의 기록 - 통합 로그인으로 같은 uid를 공유하므로
       // 이 프로젝트 안에 본인 전용 서브컬렉션으로 저장한다.
@@ -90,11 +93,25 @@ service cloud.firestore {
     // 닉네임 중복 확인용 색인 문서 (nicknames/{nickname} = { uid })
     // 회원가입 과정에서 로그인 전에 중복 확인이 필요하므로 읽기는 비로그인 상태에서도 허용합니다.
     // (uid 외의 민감 정보는 들어있지 않습니다)
+    // update/create에 isAdmin()이 있는 건 게스트 "닉네임으로 재접속" 승인 시,
+    // 관리자가 이 닉네임의 주인(uid)을 예전 계정에서 새 계정으로 옮겨주기
+    // 위함이다 (guestReclaimRequests 참고).
     match /nicknames/{nickname} {
       allow read: if true;
-      allow create: if isSignedIn() && request.resource.data.uid == request.auth.uid;
+      allow create: if isSignedIn() && (request.resource.data.uid == request.auth.uid || isAdmin());
       allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
-      allow update: if false;
+      allow update: if isSignedIn() && isAdmin();
+    }
+
+    // 게스트 "닉네임으로 재접속" 요청 - 새 기기/브라우저에서 같은 닉네임+PIN으로
+    // 돌아왔을 때, 그 자리에서 바로 다른 사람의 문서를 옮기지 않고(보안 규칙을
+    // 넓혀야 해서 위험함) 요청만 남겨서 관리자가 확인 후 승인하게 한다.
+    // 문서 구조: { nickname, oldUid, newUid, status: 'pending'|'approved' }
+    match /guestReclaimRequests/{requestId} {
+      allow read, update, delete: if isAdmin();
+      allow create: if isSignedIn() &&
+                        request.resource.data.newUid == request.auth.uid &&
+                        request.resource.data.status == 'pending';
     }
 
     // OBD ID(WCA ID를 본뜬 가입연도+이름+일련번호 형식) 발급용 일련번호 카운터.
@@ -309,7 +326,9 @@ service cloud.firestore {
         // update는 아무도 허용하지 않으므로 중복 신청이 자동으로 막힘.
         match /roster/{uid} {
           allow read: if isSignedIn();
-          allow create: if isSignedIn() && request.auth.uid == uid;
+          // isAdmin()이 있는 건 게스트 "닉네임으로 재접속" 승인 시, 관리자가 예전
+          // 계정(uid)의 명단 항목을 새 계정(uid)으로 옮겨 적기 위함이다.
+          allow create: if isSignedIn() && (request.auth.uid == uid || isAdmin());
           allow update: if false;
           allow delete: if isSignedIn() && (isAdmin() || isOrganizer() || request.auth.uid == uid);
         }

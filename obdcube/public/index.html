@@ -59,7 +59,18 @@
     </form>
 
     <input type="text" id="guest-nickname" maxlength="16" placeholder="닉네임(선택, 비우면 자동 생성)" style="margin-top:10px;" />
+    <input type="text" id="guest-pin" maxlength="4" inputmode="numeric" placeholder="PIN 4자리 (닉네임 직접 입력 시 필요)" style="margin-top:6px;" />
     <button type="button" class="btn" id="btn-guest-login" style="width:100%;margin-top:6px;">게스트로 둘러보기</button>
+
+    <button type="button" class="link-small" id="btn-guest-reclaim-toggle" style="margin-top:10px;">예전에 쓰던 닉네임으로 재접속</button>
+    <form id="form-guest-reclaim" class="auth-form hidden">
+      <label>닉네임</label>
+      <input type="text" id="reclaim-nickname" required maxlength="16" />
+      <label>PIN (4자리)</label>
+      <input type="text" id="reclaim-pin" required maxlength="4" inputmode="numeric" />
+      <button type="submit" class="btn primary">재접속 요청</button>
+      <p class="hint">관리자가 승인하면 예전 대회 참가/챔피언전 기록이 이 계정으로 옮겨옵니다.</p>
+    </form>
 
     <button type="button" class="link-small" id="btn-email-link-toggle" style="margin-top:14px;">비밀번호 없이 이메일 링크로 로그인</button>
     <form id="form-email-link" class="auth-form hidden">
@@ -701,6 +712,11 @@
       <div class="panel">
         <h3>처리된 신청 내역</h3>
         <div id="admin-history-list" class="card-list"></div>
+      </div>
+      <div class="panel">
+        <h3>게스트 재접속 요청</h3>
+        <p class="desc">게스트가 "닉네임으로 재접속"을 요청하면 여기 뜹니다. 승인하면 예전 대회 참가/챔피언전 기록이 새 계정으로 옮겨집니다.</p>
+        <div id="admin-guest-reclaim-list" class="card-list"></div>
       </div>
       <div class="panel">
         <h3>관리자 추가</h3>
