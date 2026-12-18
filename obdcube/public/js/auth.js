@@ -51,14 +51,14 @@ async function isNicknameTaken(nickname) {
 // 발급과 Auth 프로필 업데이트를 병렬로, 닉네임 예약과 프로필 저장을 배치 하나로
 // 묶었다. 이 샌드박스 환경에서 왕복 1회당 지연이 꽤 커서(프록시를 거침),
 // 예전 방식은 로그인 프로필 로딩 재시도 시간(10.5초)을 실제로 넘겨버렸다.
-async function createAutoProfile(user, { prefix, isGuest }) {
+async function createAutoProfile(user, { prefix, isGuest, nickname: customNickname }) {
   const existing = await db.collection("users").doc(user.uid).get();
   if (existing.exists) {
     AppState.profile = existing.data();
     return;
   }
 
-  const nickname = `${prefix}${Math.floor(1000 + Math.random() * 9000)}`;
+  const nickname = customNickname || `${prefix}${Math.floor(1000 + Math.random() * 9000)}`;
 
   // 게스트(익명)는 실제 OBD ID 발급 대상이 아니므로 카운터를 쓰지 않고 고정값으로 둔다.
   // 이메일 링크 로그인은 정식 계정이므로 그대로 실제 OBD ID를 발급한다.
@@ -85,9 +85,22 @@ async function createAutoProfile(user, { prefix, isGuest }) {
 
 // 익명 로그인("게스트로 둘러보기") - 가입 없이 바로 대회 목록 등을 둘러볼 수 있다.
 // 같은 기기/브라우저에서 다시 들어오면 Firebase가 같은 익명 계정으로 복원해준다.
-async function signInAsGuest() {
+// 닉네임을 직접 입력하면 그 닉네임을 쓰고, 비워두면 기존처럼 자동 생성된다.
+// 익명 계정부터 만들고 나서 닉네임 중복으로 실패하면 계정만 덩그러니 남으므로,
+// 익명 로그인을 하기 전에 먼저 닉네임을 검증한다.
+async function signInAsGuest(customNickname) {
+  let nickname = null;
+  if (customNickname && customNickname.trim()) {
+    nickname = customNickname.trim();
+    if (nickname.length < 2 || nickname.length > 16) {
+      throw new Error("닉네임은 2~16자로 입력해주세요.");
+    }
+    if (await isNicknameTaken(nickname)) {
+      throw new Error("이미 사용 중인 닉네임입니다.");
+    }
+  }
   const cred = await auth.signInAnonymously();
-  await createAutoProfile(cred.user, { prefix: "게스트", isGuest: true });
+  await createAutoProfile(cred.user, { prefix: "게스트", isGuest: true, nickname });
   return cred.user;
 }
 

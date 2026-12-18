@@ -53,7 +53,7 @@ el("form-signup").addEventListener("submit", async (e) => {
 
 el("btn-guest-login").addEventListener("click", async () => {
   try {
-    await signInAsGuest();
+    await signInAsGuest(el("guest-nickname").value);
   } catch (err) {
     showToast(translateAuthError(err), "error");
   }
