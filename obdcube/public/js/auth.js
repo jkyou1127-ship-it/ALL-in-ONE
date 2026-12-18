@@ -139,21 +139,30 @@ async function requestGuestReclaim(nickname, pin) {
   if (!nickDoc.exists) throw new Error("해당 닉네임의 계정을 찾을 수 없습니다.");
   const oldUid = nickDoc.data().uid;
 
-  const oldProfileSnap = await db.collection("users").doc(oldUid).get();
-  if (!oldProfileSnap.exists || !oldProfileSnap.data().isGuest) {
-    throw new Error("게스트 닉네임만 재접속을 요청할 수 있습니다.");
-  }
-  const oldProfile = oldProfileSnap.data();
-  if (!oldProfile.guestPinHash) {
-    throw new Error("이 계정은 PIN이 설정되어 있지 않아 재접속할 수 없습니다.");
-  }
-  const enteredHash = await hashPin(pin);
-  if (enteredHash !== oldProfile.guestPinHash) {
-    throw new Error("닉네임 또는 PIN이 일치하지 않습니다.");
-  }
-
+  // users/{uid} 읽기는 로그인한 사용자만 가능해서(Missing or insufficient
+  // permissions), PIN을 확인하려면 먼저 (새) 익명 계정으로 로그인해야 한다.
+  // 검증에 실패하면 이 임시 계정은 다시 로그아웃시켜서 빈 계정으로 남지 않게 한다.
   const cred = await auth.signInAnonymously();
   const newUid = cred.user.uid;
+
+  try {
+    const oldProfileSnap = await db.collection("users").doc(oldUid).get();
+    if (!oldProfileSnap.exists || !oldProfileSnap.data().isGuest) {
+      throw new Error("게스트 닉네임만 재접속을 요청할 수 있습니다.");
+    }
+    const oldProfile = oldProfileSnap.data();
+    if (!oldProfile.guestPinHash) {
+      throw new Error("이 계정은 PIN이 설정되어 있지 않아 재접속할 수 없습니다.");
+    }
+    const enteredHash = await hashPin(pin);
+    if (enteredHash !== oldProfile.guestPinHash) {
+      throw new Error("닉네임 또는 PIN이 일치하지 않습니다.");
+    }
+  } catch (err) {
+    await auth.signOut();
+    throw err;
+  }
+
   if (newUid === oldUid) {
     // 같은 기기에 이미 그 계정 세션이 남아있던 경우 - 요청할 필요 없이 바로 그 계정임.
     await createAutoProfile(cred.user, { prefix: "게스트", isGuest: true });
